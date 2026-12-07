@@ -563,3 +563,47 @@ func TestGetDevinModelsFallback(t *testing.T) {
 		t.Errorf("info.DisplayName = %q, want SWE-2", info.DisplayName)
 	}
 }
+
+func TestGeminiDecisionBuiltins(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		models []*ModelInfo
+	}{
+		{name: "GetGeminiModels", models: GetGeminiModels()},
+		{name: "GetAIStudioModels", models: GetAIStudioModels()},
+		{name: "channel gemini", models: GetStaticModelDefinitionsByChannel("gemini")},
+		{name: "channel gemini-interactions", models: GetStaticModelDefinitionsByChannel("gemini-interactions")},
+		{name: "channel aistudio", models: GetStaticModelDefinitionsByChannel("aistudio")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var found *ModelInfo
+			for _, m := range tc.models {
+				if m != nil && m.ID == "gemini-decision-1" {
+					found = m
+					break
+				}
+			}
+			if found == nil {
+				t.Fatalf("gemini-decision-1 missing from %s", tc.name)
+			}
+			if !reflect.DeepEqual(found.SupportedGenerationMethods, []string{"decisions"}) {
+				t.Fatalf("SupportedGenerationMethods = %v, want [decisions]", found.SupportedGenerationMethods)
+			}
+			if found.OwnedBy != "google" || found.Type != "gemini" {
+				t.Fatalf("OwnedBy=%q Type=%q, want google/gemini", found.OwnedBy, found.Type)
+			}
+		})
+	}
+
+	for _, m := range GetGeminiVertexModels() {
+		if m != nil && m.ID == "gemini-decision-1" {
+			t.Fatal("gemini-decision-1 must not be advertised in GetGeminiVertexModels()")
+		}
+	}
+	if info := LookupStaticModelInfoByChannel("gemini-decision-1", "gemini"); info == nil {
+		t.Fatal("LookupStaticModelInfoByChannel(gemini-decision-1, gemini) = nil")
+	}
+	if info := LookupStaticModelInfoByChannel("gemini-decision-1", "vertex"); info != nil {
+		t.Fatalf("LookupStaticModelInfoByChannel(gemini-decision-1, vertex) = %+v, want nil", info)
+	}
+}

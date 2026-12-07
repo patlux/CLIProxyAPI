@@ -26,7 +26,12 @@ const (
 	xaiBuiltinVideo15LiteModelID       = "grok-imagine-video-1.5-lite"
 	xaiBuiltinSpeechModelID            = "grok-tts"
 	xaiBuiltinSpeechVoiceModelID       = "grok-voice-tts-1.0"
+	geminiDecision1ModelID             = "gemini-decision-1"
 )
+
+// geminiDecisionBuiltinCreated is a display-only catalog timestamp for the
+// built-in Gemini decision entry.
+const geminiDecisionBuiltinCreated int64 = 1794355200 // 2026-11-11
 
 // staticModelsJSON mirrors the top-level structure of models.json.
 type staticModelsJSON struct {
@@ -58,7 +63,7 @@ func GetCopilotModels() []*ModelInfo {
 
 // GetGeminiModels returns the standard Gemini model definitions.
 func GetGeminiModels() []*ModelInfo {
-	return cloneModelInfos(getModels().Gemini)
+	return WithGeminiDecisionBuiltins(cloneModelInfos(getModels().Gemini))
 }
 
 // GetGeminiVertexModels returns Gemini model definitions for Vertex AI.
@@ -68,7 +73,7 @@ func GetGeminiVertexModels() []*ModelInfo {
 
 // GetAIStudioModels returns model definitions for AI Studio.
 func GetAIStudioModels() []*ModelInfo {
-	return cloneModelInfos(getModels().AIStudio)
+	return WithGeminiDecisionBuiltins(cloneModelInfos(getModels().AIStudio))
 }
 
 // GetCodexFreeModels returns model definitions for the Codex free plan tier.
@@ -171,6 +176,15 @@ func WithCodexBuiltins(models []*ModelInfo) []*ModelInfo {
 // that should not depend on remote models.json updates.
 func WithXAIBuiltins(models []*ModelInfo) []*ModelInfo {
 	return upsertModelInfos(models, xaiBuiltinImageModelInfo(), xaiBuiltinImageQualityModelInfo(), xaiBuiltinImage20ModelInfo(), xaiBuiltinVideoModelInfo(), xaiBuiltinVideo15ModelInfo(), xaiBuiltinVideo15PreviewModelInfo(), xaiBuiltinVideo15LiteModelInfo(), xaiBuiltinSpeechModelInfo(), xaiBuiltinSpeechVoiceModelInfo())
+}
+
+// WithGeminiDecisionBuiltins injects the hard-coded Gemini decision model definition
+// that should not depend on remote models.json updates.
+//
+// Vertex is intentionally excluded: the Decisions API is only available on the
+// Gemini Developer API, so the Vertex catalog must not advertise this ID.
+func WithGeminiDecisionBuiltins(models []*ModelInfo) []*ModelInfo {
+	return upsertModelInfos(models, geminiDecision1ModelInfo())
 }
 
 func normalizeAntigravityCapabilityModelID(modelID string) string {
@@ -445,6 +459,22 @@ func xaiBuiltinSpeechVoiceModelInfo() *ModelInfo {
 	}
 }
 
+func geminiDecision1ModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                         geminiDecision1ModelID,
+		Object:                     "model",
+		Created:                    geminiDecisionBuiltinCreated,
+		OwnedBy:                    "google",
+		Type:                       "gemini",
+		DisplayName:                "Gemini Decision 1",
+		Name:                       "models/" + geminiDecision1ModelID,
+		Description:                "Gemini structured-decision model. Non-streaming, returns calibrated probabilities, and emits zero output tokens.",
+		ContextLength:              262144,
+		MaxContextLength:           262144,
+		SupportedGenerationMethods: []string{"decisions"},
+	}
+}
+
 func upsertModelInfos(models []*ModelInfo, extras ...*ModelInfo) []*ModelInfo {
 	if len(extras) == 0 {
 		return models
@@ -533,11 +563,11 @@ func staticModelDefinitionsByChannel(channel string) []*ModelInfo {
 	case "claude":
 		return data.Claude
 	case "gemini", "gemini-interactions":
-		return data.Gemini
+		return WithGeminiDecisionBuiltins(data.Gemini)
 	case "vertex":
 		return data.Vertex
 	case "aistudio":
-		return data.AIStudio
+		return WithGeminiDecisionBuiltins(data.AIStudio)
 	case "codex":
 		return WithCodexBuiltins(data.CodexPro)
 	case "kimi", "kimi-ai", "kimi.ai", "kimi.com":
@@ -555,6 +585,23 @@ func staticModelDefinitionsByChannel(channel string) []*ModelInfo {
 	default:
 		return nil
 	}
+}
+
+// NativeModelGenerationMethods returns the generation methods of a model catalog entry
+// that serve native, non-chat actions such as the Decisions API. Chat-only
+// methods are dropped on purpose so callers can keep their existing advertised surface.
+func NativeModelGenerationMethods(methods []string) []string {
+	var out []string
+	for _, method := range methods {
+		switch strings.TrimSpace(method) {
+		case "embedContent", "batchEmbedContents", "decisions":
+			out = append(out, strings.TrimSpace(method))
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // LookupStaticModelInfoByChannel searches one provider-specific static section.

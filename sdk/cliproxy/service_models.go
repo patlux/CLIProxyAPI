@@ -1104,6 +1104,12 @@ func buildConfigModels[T modelEntry](models []T, ownedBy, modelType, metadataCha
 		if staticInfo := registry.LookupStaticModelInfoByChannel(name, metadataChannel); staticInfo != nil {
 			info.SupportsDecisions = staticInfo.SupportsDecisions
 			info.NativeCapabilities = cloneModelInfoForCatalogRoute(staticInfo).NativeCapabilities
+			// Configured entries start with no generation methods and are advertised as
+			// generateContent only. Native catalog entries (decisions) must keep
+			// declaring their real actions, otherwise the catalog misreports them.
+			if methods := registry.NativeModelGenerationMethods(staticInfo.SupportedGenerationMethods); len(methods) > 0 {
+				info.SupportedGenerationMethods = methods
+			}
 		}
 		out = append(out, info)
 	}

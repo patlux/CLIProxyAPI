@@ -153,6 +153,7 @@ observability:
 		"/v1/messages",
 		"/v1beta/models/gemini-2.5-pro:generateContent",
 		"/v1beta/interactions",
+		"/v1beta/decisions",
 	} {
 		t.Run("authenticated chunked body exceeding limit returns 413 on "+endpoint, func(t *testing.T) {
 			cfgNoLog := parseTestServerConfigYAML(t, `config-version: 8

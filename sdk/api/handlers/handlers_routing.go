@@ -428,6 +428,10 @@ func (h *BaseAPIHandler) applyModelRouter(ctx context.Context, handlerType, mode
 	addCallerScopeMetadata(meta, execOptions.CallerScope)
 	meta[coreexecutor.RequestedModelMetadataKey] = modelName
 	addModelExecutionSourceMetadata(meta, execOptions.InternalSource)
+	// Native actions (such as decisions) are carried in metadata so router rules can distinguish them.
+	if action := strings.TrimSpace(execOptions.Action); action != "" {
+		meta[coreexecutor.RequestActionMetadataKey] = action
+	}
 	resp, ok := routeModel(ctx, host, pluginapi.ModelRouteRequest{
 		SourceFormat:   handlerType,
 		RequestedModel: modelName,

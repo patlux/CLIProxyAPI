@@ -2045,3 +2045,67 @@ func TestExecuteModelStreamStartupErrorExitsPluginProducer(t *testing.T) {
 		t.Fatal("plugin stream producer goroutine did not exit after startup error")
 	}
 }
+
+func TestExecuteGeminiActionWithAuthManagerCarriesDecisionsAction(t *testing.T) {
+	const model = "gemini-decision-1"
+	const respJSON = `{"answers":{"q":{"type":"noul","noul":0.9,"confidence":0.9}}}`
+	executor := &modelExecutionCaptureExecutor{
+		provider: "gemini",
+		execute: func(context.Context, *coreauth.Auth, coreexecutor.Request, coreexecutor.Options) (coreexecutor.Response, error) {
+			return coreexecutor.Response{Payload: []byte(respJSON)}, nil
+		},
+	}
+	handler := newModelExecutionHandler(t, model, executor, &sdkconfig.SDKConfig{})
+
+	body, _, errMsg := handler.ExecuteGeminiActionWithAuthManager(context.Background(), "gemini", model, "decisions", []byte(`{"model":"gemini-decision-1","input":"hi","questions":{"q":{"type":"noul"}}}`), "")
+	if errMsg != nil {
+		t.Fatalf("ExecuteGeminiActionWithAuthManager() error = %+v", errMsg)
+	}
+	if string(body) != respJSON {
+		t.Fatalf("body = %q, want %q", body, respJSON)
+	}
+	gotReq, gotOpts := executor.captured()
+	if got, _ := gotReq.Metadata[coreexecutor.RequestActionMetadataKey].(string); got != "decisions" {
+		t.Fatalf("req.Metadata[action] = %#v, want decisions", gotReq.Metadata[coreexecutor.RequestActionMetadataKey])
+	}
+	if got, _ := gotOpts.Metadata[coreexecutor.RequestActionMetadataKey].(string); got != "decisions" {
+		t.Fatalf("opts.Metadata[action] = %#v, want decisions", gotOpts.Metadata[coreexecutor.RequestActionMetadataKey])
+	}
+}
+
+func TestExecuteModelStreamRejectsNativeAction(t *testing.T) {
+	handler := NewBaseAPIHandlers(&sdkconfig.SDKConfig{}, nil)
+	_, errMsg := handler.ExecuteModelStream(context.Background(), ModelExecutionRequest{
+		EntryProtocol: "gemini",
+		ExitProtocol:  "gemini",
+		Model:         "gemini-decision-1",
+		Stream:        true,
+		Action:        "decisions",
+		Body:          []byte(`{"model":"gemini-decision-1","input":"hi","questions":{"q":{"type":"noul"}}}`),
+	})
+	if errMsg == nil || errMsg.StatusCode != http.StatusBadRequest {
+		t.Fatalf("ExecuteModelStream() errMsg = %+v, want 400 Bad Request", errMsg)
+	}
+}
+
+func TestReapplyRequestActionMetadataRestoresDroppedAction(t *testing.T) {
+	rebuilt := coreexecutor.Request{Model: "gemini-decision-1"}
+	got := reapplyRequestActionMetadata(rebuilt, "decisions")
+	if v, _ := got.Metadata[coreexecutor.RequestActionMetadataKey].(string); v != "decisions" {
+		t.Fatalf("restored action = %#v, want decisions", got.Metadata[coreexecutor.RequestActionMetadataKey])
+	}
+
+	preserved := coreexecutor.Request{Metadata: map[string]any{"keep": "yes"}}
+	merged := reapplyRequestActionMetadata(preserved, "decisions")
+	if merged.Metadata["keep"] != "yes" {
+		t.Fatalf("existing metadata dropped: %#v", merged.Metadata)
+	}
+	if v, _ := merged.Metadata[coreexecutor.RequestActionMetadataKey].(string); v != "decisions" {
+		t.Fatalf("merged action = %#v, want decisions", merged.Metadata[coreexecutor.RequestActionMetadataKey])
+	}
+
+	untouched := reapplyRequestActionMetadata(coreexecutor.Request{}, "")
+	if untouched.Metadata != nil {
+		t.Fatalf("empty action must not add metadata, got %#v", untouched.Metadata)
+	}
+}
